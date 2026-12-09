@@ -298,10 +298,21 @@ function initAuth(){
     tok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000};localStorage.setItem('momo.tok',JSON.stringify(tok));localStorage.setItem('momo.signed','1');
     afterSignIn()},error_callback:e=>{gcStatus(e&&e.type==='popup_failed_to_open'?'Your browser blocked the Google pop-up. Allow pop-ups and try again':'Sign-in was cancelled. Tap the button to try again',true,'Sign in with Google')}});
   if(signedIn())afterSignIn();
-  else if(localStorage.getItem('momo.signed'))gcStatus('Google sign-in expired (it lasts about an hour). Tap to reconnect',true,'Reconnect Google');
+  else if(localStorage.getItem('momo.signed'))expired();
   else gcStatus('Sign in to show your Google calendars and sync across devices',true,'Sign in with Google');
   syncMsg()}
-function afterSignIn(){$('gcout').hidden=false;gcStatus('Loading Google Calendar…',false);gCals=[];gcWatch(true);syncNow()}
+// Google only gives browser apps a 1-hour pass. When it runs out, the next tap anywhere
+// quietly asks Google for a new one (a pop-up flashes and closes if you're still signed in to Google).
+let autoArmed=false,autoTried=0;
+function expired(){gcStatus('Google sign-in timed out. Tap anywhere to reconnect',true,'Reconnect Google');armAuto()}
+function armAuto(){if(autoArmed||!tokC||!localStorage.getItem('momo.signed'))return;autoArmed=true;
+  const h=e=>{document.removeEventListener('click',h,true);autoArmed=false;
+    if(signedIn()||e.target.closest('#gcb,#gcout,#cidSave,#cidEdit'))return;
+    if(Date.now()-autoTried<20000)return;autoTried=Date.now();
+    try{tokC.requestAccessToken({prompt:''})}catch(_){}};
+  document.addEventListener('click',h,true)}
+setInterval(()=>{if(tok&&!signedIn()){tok=null;localStorage.removeItem('momo.tok');gcOn=false;expired()}},30000);
+function afterSignIn(){autoTried=0;$('gcout').hidden=false;gcStatus('Loading Google Calendar…',false);gCals=[];gcWatch(true);syncNow()}
 window.momoGsiReady=()=>initAuth();
 $('gcb').onclick=()=>{if(!tokC){initAuth();if(!tokC)return}tokC.requestAccessToken({prompt:localStorage.getItem('momo.signed')?'':'consent'})};
 $('cidSave').onclick=()=>{const v=$('cid').value.trim();
@@ -351,7 +362,7 @@ async function syncNow(){if(!signedIn())return;if(syncing){syncAgain=true;return
       else{const bd='momo'+Date.now(),body='--'+bd+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name:FNAME,parents:['appDataFolder']})+'\r\n--'+bd+'\r\nContent-Type: application/json\r\n\r\n'+now+'\r\n--'+bd+'--';
         const r=await gapi('POST',UP+'?uploadType=multipart&fields=id',body,'multipart/related; boundary='+bd);fileId=r.id}}
     lastSync=Date.now()}
-  catch(e){if(e.code==='auth')gcStatus('Google sign-in expired (it lasts about an hour). Tap to reconnect',true,'Reconnect Google');else $('sync').textContent='Couldn\'t sync just now · saved on this device'}
+  catch(e){if(e.code==='auth')expired();else $('sync').textContent='Couldn\'t sync just now · saved on this device'}
   finally{syncing=false;syncMsg();if(syncAgain){syncAgain=false;setTimeout(syncNow,500)}}}
 
 // ---- Google Calendar ----
@@ -403,7 +414,7 @@ $('gcl').addEventListener('change',e=>{const id=e.target.dataset&&e.target.datas
   if(e.target.checked)off.delete(id);else off.add(id);cfg.gcOff=[...off];saveLocal();gcWatch()});
 $('gct').addEventListener('change',()=>{cfg.gcTarget=$('gct').value;saveLocal()});
 function gcErr(e){
-  if(e&&e.code==='auth'){gcOn=false;gEv={};render();gcStatus('Google sign-in expired (it lasts about an hour). Tap to reconnect',true,'Reconnect Google');return}
+  if(e&&e.code==='auth'){gcOn=false;gEv={};render();expired();return}
   if(e&&e.status===403){gcStatus('Google said no. Check that the Calendar API and Drive API are turned on in Google Cloud',false);return}
   gcStatus('Couldn\'t load Google Calendar just now. Trying again in a minute',false)}
 function gcWatch(force){if(!signedIn())return;const r=gcRange(),act=activeCals();

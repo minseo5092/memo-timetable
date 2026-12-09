@@ -138,6 +138,9 @@ form.catf .btn{min-height:42px;font-size:17px;padding:0 14px}
 .tdl li.done .tck{background:var(--ink);color:var(--paper)}
 .tdl .tx{flex:1;overflow-wrap:anywhere;line-height:1.3}
 .tdl li.done .tx{text-decoration:line-through;color:var(--pencil)}
+.tdl .tx{outline:none;border-radius:6px;padding:2px 4px;margin:-2px -4px;cursor:text}
+.tdl .tx:focus{box-shadow:inset 0 -2px 0 var(--ink)}
+.tdl .tdc{flex:none;width:auto;max-width:104px;min-height:30px;padding:2px 8px;font-size:13px;border-radius:999px;border:1.5px solid var(--rule);color:var(--pencil);background:transparent;text-overflow:ellipsis}
 .tdl .tdel{flex:none;background:none;border:0;color:var(--pencil);font-size:22px;width:38px;height:38px}
 .tdempty{color:var(--pencil);font-size:16px;padding:6px 0 10px}
 form.tdadd{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) auto;gap:8px}
@@ -273,10 +276,10 @@ const endOf=t=>t.end?(toM(t.end)<=toM(t.time)?1440:toM(t.end)):Math.min(1440,toM
 // ---- Google sign-in (Google Identity Services) ----
 // The OAuth Client ID is not a secret: it identifies this web app to Google.
 const DEFAULT_CLIENT_ID='430898328992-kji81orqniri3fsaffugv6td834dssl1.apps.googleusercontent.com';
-const SCOPES='https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.appdata';
+const SCOPES='https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/drive.appdata';
 const clientId=()=>localStorage.getItem('momo.clientId')||DEFAULT_CLIENT_ID;
 let tokC=null,tok=null;
-try{const s=JSON.parse(localStorage.getItem('momo.tok')||'null');if(s&&s.exp>Date.now()+60000)tok=s}catch(e){}
+try{const s=JSON.parse(localStorage.getItem('momo.tok')||'null');if(s&&s.exp>Date.now()+60000&&s.s===SCOPES)tok=s}catch(e){}
 const signedIn=()=>!!(tok&&tok.exp>Date.now()+30000);
 function authErr(){const e=new Error('auth');e.code='auth';return e}
 async function gapi(method,url,body,raw){
@@ -295,7 +298,7 @@ function initAuth(){
   tokC=google.accounts.oauth2.initTokenClient({client_id:id,scope:SCOPES,callback:r=>{
     if(!r||r.error||!r.access_token){gcStatus('Sign-in was cancelled. Tap the button to try again',true,'Sign in with Google');return}
     if(!google.accounts.oauth2.hasGrantedAllScopes(r,...SCOPES.split(' '))){gcStatus('Please tick every box on the Google screen so the planner can use your calendar and Drive',true,'Sign in with Google');return}
-    tok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000};localStorage.setItem('momo.tok',JSON.stringify(tok));localStorage.setItem('momo.signed','1');
+    tok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000,s:SCOPES};localStorage.setItem('momo.tok',JSON.stringify(tok));localStorage.setItem('momo.signed','1');
     afterSignIn()},error_callback:e=>{gcStatus(e&&e.type==='popup_failed_to_open'?'Your browser blocked the Google pop-up. Allow pop-ups and try again':'Sign-in was cancelled. Tap the button to try again',true,'Sign in with Google')}});
   if(signedIn())afterSignIn();
   else if(localStorage.getItem('momo.signed'))expired();
@@ -396,15 +399,23 @@ function gcMerge(){
   const got=act.filter(c=>gByCal[c]);if(!got.length){render();return}
   gcOn=true;const at=new Date(Math.min(...got.map(c=>gByCal[c].at)));
   gcStatus(got.length+(got.length===1?' calendar':' calendars')+' connected · as of '+pad(at.getHours())+':'+pad(at.getMinutes()),false);render()}
+// plans made in the planner go to their own Google calendar, "Daily Schedule"
+const DAILY='Daily Schedule';let dailyP=null;
+function dailyCal(){const c=gCals.find(x=>x.name.trim().toLowerCase()===DAILY.toLowerCase());return c?c.id:''}
+function ensureDaily(){if(dailyCal())return Promise.resolve(dailyCal());
+  if(!dailyP)dailyP=(async()=>{try{await loadCals();if(dailyCal())return dailyCal();
+      const r=await gapi('POST',CAL+'/calendars',{summary:DAILY,timeZone:TZ});await loadCals();gcWatch();return r&&r.id?String(r.id):''}
+    catch(e){return ''}finally{setTimeout(()=>{dailyP=null},0)}})();
+  return dailyP}
 function calUI(){const off=cfg.gcOff||[];
   $('gcl').innerHTML=gCals.map(c=>`<label class="chip"><input type="checkbox" data-c="${esc(c.id)}"${off.includes(c.id)?'':' checked'}>${esc(c.name)}</label>`).join('');
-  $('gct').innerHTML='<option value="">Default calendar</option>'+gCals.map(c=>`<option value="${esc(c.id)}"${cfg.gcTarget===c.id?' selected':''}>${esc(c.name)}</option>`).join('');
+  $('gct').innerHTML=`<option value="">${DAILY} (default)</option>`+gCals.filter(c=>c.id!==dailyCal()).map(c=>`<option value="${esc(c.id)}"${cfg.gcTarget===c.id?' selected':''}>${esc(c.name)}</option>`).join('');
   $('gcw').hidden=!gCals.length}
 async function loadCals(){const r=await gapi('GET',CAL+'/users/me/calendarList?minAccessRole=reader&maxResults=100');
   const l=(r.items||[]).filter(c=>c&&c.id&&!c.deleted).map(c=>({id:String(c.id),name:String(c.summaryOverride||c.summary||c.id).slice(0,40),primary:!!c.primary}));
   l.sort((a,b)=>b.primary-a.primary);if(JSON.stringify(l)!==JSON.stringify(gCals)){gCals=l;calUI()}}
 async function gcRefresh(){if(!signedIn())return;if(gcBusy){gcPend=true;return}gcBusy=true;
-  try{if(!gCals.length)await loadCals();const r=gcRange(),act=activeCals();
+  try{if(!gCals.length){await loadCals();ensureDaily()}const r=gcRange(),act=activeCals();
     await Promise.all(act.map(async cal=>{const q='?singleEvents=true&orderBy=startTime&maxResults=250&timeMin='+encodeURIComponent(r.a.toISOString())+'&timeMax='+encodeURIComponent(r.b.toISOString());
       const res=await gapi('GET',CAL+'/calendars/'+encodeURIComponent(cal)+'/events'+q);gcApply(cal,{payload:{events:res.items||[]}})}));
     gcMerge()}
@@ -431,7 +442,7 @@ async function gcCall(tool,input){if(!signedIn()){gcErr(authErr());return null}
     else if(tool==='delete_event')res=await gapi('DELETE',CAL+'/calendars/'+cal+'/events/'+encodeURIComponent(input.eventId));
     setTimeout(gcRefresh,1500);return res||{}}
   catch(e){gcErr(e);return null}}
-async function gcCreate(t){if(!t.gcal)t.gcal=cfg.gcTarget||'primary';
+async function gcCreate(t){if(!t.gcal)t.gcal=cfg.gcTarget||await ensureDaily()||'primary';
   const p=await gcCall('create_event',{summary:t.title,startTime:isoT(t.date,toM(t.time)),endTime:isoT(t.date,endOf(t)),...calArg(t.gcal)});
   const id=p&&(p.id||(p.event&&p.event.id));if(id&&tasks[t.id]){t.gid=String(id);t.gAt=Date.now();push(t);render()}}
 $('gcr').onclick=()=>{if(!signedIn()){gcStatus('Sign in first to load your calendars',true);return}gcStatus('Loading…',false);gCals=[];gcWatch(true);syncNow()};
@@ -495,9 +506,10 @@ function render(){
 // ---- to-do list with categories ----
 let tdF=cfg.tdF||'all';
 const catName=id=>{const c=tdCats.find(x=>x.id===id);return c?c.name:'Other'};
-function todoRow(x){return `<li class="${x.done?'done':''}" data-id="${esc(x.id)}" data-cat="${esc(x.cat||'')}"><span class="grip" title="Drag to reorder" aria-hidden="true">⠿</span><button class="tck" type="button" aria-label="${x.done?'Mark not done':'Mark done'}">${x.done?'✓':''}</button><span class="tx">${esc(x.text)}</span><button class="tdel" type="button" aria-label="Delete">×</button></li>`}
+function todoRow(x){return `<li class="${x.done?'done':''}" data-id="${esc(x.id)}" data-cat="${esc(x.cat||'')}"><span class="grip" title="Drag to reorder" aria-hidden="true">⠿</span><button class="tck" type="button" aria-label="${x.done?'Mark not done':'Mark done'}">${x.done?'✓':''}</button><span class="tx" contenteditable="true" spellcheck="false" enterkeyhint="done" role="textbox" aria-label="Edit to-do">${esc(x.text)}</span><select class="tdc" aria-label="Category">${tdCats.map(c=>`<option value="${esc(c.id)}"${c.id===x.cat?' selected':''}>${esc(c.name)}</option>`).join('')}${tdCats.some(c=>c.id===x.cat)?'':'<option selected value="">Other</option>'}</select><button class="tdel" type="button" aria-label="Delete">×</button></li>`}
 function renderTodo(){
   if(tdDrag)return;
+  const ae=document.activeElement;if(ae&&ae.classList&&ae.classList.contains('tx')&&$('tdl').contains(ae)){tdLater=true;return}
   if(tdF!=='all'&&!tdCats.some(c=>c.id===tdF))tdF='all';
   $('cats').innerHTML=`<button type="button" class="fchip${tdF==='all'?' on':''}" data-f="all">All</button>`+
     tdCats.map(c=>`<button type="button" class="fchip${tdF===c.id?' on':''}" data-f="${esc(c.id)}">${esc(c.name)}</button>`).join('')+
@@ -530,6 +542,15 @@ $('tdadd').addEventListener('submit',e=>{e.preventDefault();const v=$('tdin').va
   const cat=$('tdcat').value||(tdCats[0]||{}).id||'gen';cfg.tdLast=cat;
   const x={id:uid6('d'),kind:'todo',date:sel,cat,text:v.slice(0,100),done:false,c:Date.now()};
   todos[x.id]=x;push(x);$('tdin').value='';renderTodo()});
+// edit a to-do's text in place, or move it to another category
+let tdLater=false;
+$('tdl').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('tx')){e.preventDefault();e.target.blur()}
+  else if(e.key==='Escape'&&e.target.classList.contains('tx')){const x=todos[e.target.closest('li').dataset.id];if(x)e.target.textContent=x.text;e.target.blur()}});
+$('tdl').addEventListener('focusout',e=>{if(!e.target.classList.contains('tx'))return;const li=e.target.closest('li[data-id]'),x=li&&todos[li.dataset.id];
+  const v=e.target.textContent.replace(/\s+/g,' ').trim().slice(0,100);if(x&&v&&v!==x.text){x.text=v;push(x)}
+  setTimeout(()=>{tdLater=false;renderTodo()},0)});
+$('tdl').addEventListener('change',e=>{const s=e.target.closest('.tdc');if(!s)return;const x=todos[s.closest('li').dataset.id];if(!x||!s.value||s.value===x.cat)return;
+  x.cat=s.value;delete x.o;push(x);renderTodo()});
 // drag the ⠿ grip to reorder by priority (within the same category)
 let tdDrag=null;
 const tdSibs=li=>[...$('tdl').querySelectorAll('li[data-id]')].filter(x=>x.dataset.cat===li.dataset.cat);

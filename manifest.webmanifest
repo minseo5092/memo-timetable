@@ -1,6 +1,6 @@
 {
-  "name": "Memo Timetable",
-  "short_name": "Memo Plan",
+  "name": "Let'sKkikki",
+  "short_name": "Let'sKkikki",
   "description": "A black-and-white daily timetable planner with a monkey buddy.",
   "start_url": "./",
   "scope": "./",
@@ -8,8 +8,23 @@
   "background_color": "#ffffff",
   "theme_color": "#111111",
   "icons": [
-    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

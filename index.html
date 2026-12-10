@@ -127,7 +127,7 @@ form.catf[hidden]{display:none}
 form.catf .btn{min-height:42px;font-size:17px;padding:0 14px}
 .catdel{background:none;border:0;color:var(--pencil);text-decoration:underline;font-size:14px;min-height:32px;padding:0 4px}
 .tdl{list-style:none;margin:0 0 12px;padding:0;display:grid}
-.tdl li{display:flex;align-items:center;gap:10px;border-bottom:1.5px dashed var(--rule);padding:6px 0}
+.tdl li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;border-bottom:1.5px dashed var(--rule);padding:6px 0}
 .tdl li.grp{border:0;padding:12px 0 2px;font-size:15px;color:var(--pencil);gap:8px}
 .tdl li.grp::after{content:"";flex:1;border-top:1.5px solid var(--rule)}
 .tdl li.grp:first-child{padding-top:2px}
@@ -140,7 +140,11 @@ form.catf .btn{min-height:42px;font-size:17px;padding:0 14px}
 .tdl li.done .tx{text-decoration:line-through;color:var(--pencil)}
 .tdl .tx{outline:none;border-radius:6px;padding:2px 4px;margin:-2px -4px;cursor:text}
 .tdl .tx:focus{box-shadow:inset 0 -2px 0 var(--ink)}
-.tdl .tdc{flex:none;width:auto;max-width:104px;min-height:30px;padding:2px 8px;font-size:13px;border-radius:999px;border:1.5px solid var(--rule);color:var(--pencil);background:transparent;text-overflow:ellipsis}
+.tdl .meta{order:5;flex-basis:100%;display:flex;gap:6px;padding:0 0 2px 80px}
+.tdl li.grp .meta{display:none}
+.tdl .tdr{flex:none;width:auto;max-width:130px;min-height:28px;padding:2px 8px;font-size:13px;border-radius:999px;border:1.5px dashed var(--rule);color:var(--pencil);background:transparent}
+.tdl li.rep .tdr{border-style:solid;border-color:var(--ink);color:var(--ink)}
+.tdl .tdc{flex:none;width:auto;max-width:130px;min-height:30px;padding:2px 8px;font-size:13px;border-radius:999px;border:1.5px solid var(--rule);color:var(--pencil);background:transparent;text-overflow:ellipsis}
 .tdl .tdel{flex:none;background:none;border:0;color:var(--pencil);font-size:22px;width:38px;height:38px}
 .tdempty{color:var(--pencil);font-size:16px;padding:6px 0 10px}
 form.tdadd{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) auto;gap:8px}
@@ -485,7 +489,7 @@ function render(){
   gcWatch();
   const ws=weekStart(),today=key(new Date()),all=Object.values(tasks),tdl=Object.values(todos);
   $('week').innerHTML=[...Array(7)].map((_,i)=>{const d=new Date(ws);d.setDate(ws.getDate()+i);const k=key(d);
-    return `<button class="d${k===sel?' on':''}${k===today?' today':''}" data-k="${k}" aria-label="${MO[d.getMonth()]} ${d.getDate()}"><span>${WD[i]}</span><b>${d.getDate()}</b>${all.some(t=>t.date===k)||tdl.some(t=>t.date===k)||(gEv[k]||[]).length?'<i></i>':'<span>&nbsp;</span>'}</button>`}).join('');
+    return `<button class="d${k===sel?' on':''}${k===today?' today':''}" data-k="${k}" aria-label="${MO[d.getMonth()]} ${d.getDate()}"><span>${WD[i]}</span><b>${d.getDate()}</b>${all.some(t=>t.date===k)||tdl.some(t=>onDay(t,k))||(gEv[k]||[]).length?'<i></i>':'<span>&nbsp;</span>'}</button>`}).join('');
   const linked=new Set(all.map(t=>t.gid).filter(Boolean)),gl=(gEv[sel]||[]).filter(e=>!linked.has(e.gid)).map(e=>({...e,id:'g:'+e.gid,g:1,c:0}));
   const d=parse(sel),list=all.filter(t=>t.date===sel).concat(gl).sort((a,b)=>toM(a.time)-toM(b.time)||a.c-b.c);
   $('dtitle').textContent=(sel===today?'Today · ':'')+dname(d);
@@ -506,7 +510,14 @@ function render(){
 // ---- to-do list with categories ----
 let tdF=cfg.tdF||'all';
 const catName=id=>{const c=tdCats.find(x=>x.id===id);return c?c.name:'Other'};
-function todoRow(x){return `<li class="${x.done?'done':''}" data-id="${esc(x.id)}" data-cat="${esc(x.cat||'')}"><span class="grip" title="Drag to reorder" aria-hidden="true">⠿</span><button class="tck" type="button" aria-label="${x.done?'Mark not done':'Mark done'}">${x.done?'✓':''}</button><span class="tx" contenteditable="true" spellcheck="false" enterkeyhint="done" role="textbox" aria-label="Edit to-do">${esc(x.text)}</span><select class="tdc" aria-label="Category">${tdCats.map(c=>`<option value="${esc(c.id)}"${c.id===x.cat?' selected':''}>${esc(c.name)}</option>`).join('')}${tdCats.some(c=>c.id===x.cat)?'':'<option selected value="">Other</option>'}</select><button class="tdel" type="button" aria-label="Delete">×</button></li>`}
+// repeating to-dos: one item carries the rule; done/skip are kept per day
+const REP={'':'Once',daily:'Every day',weekdays:'Weekdays',weekly:'Every week',monthly:'Every month'};
+function onDay(x,d){if(!x.rep)return x.date===d;if(d<x.date||(x.until&&d>x.until)||(x.skip&&x.skip[d]))return false;if(d===x.date)return true;
+  const a=parse(x.date),b=parse(d),w=b.getDay();
+  return x.rep==='daily'||(x.rep==='weekdays'&&w>0&&w<6)||(x.rep==='weekly'&&a.getDay()===w)||(x.rep==='monthly'&&a.getDate()===b.getDate())}
+const isDone=(x,d)=>x.rep?!!(x.doneOn&&x.doneOn[d]):!!x.done;
+const dayBefore=d=>{const t=parse(d);t.setDate(t.getDate()-1);return key(t)};
+function todoRow(x){const dn=isDone(x,sel);return `<li class="${dn?'done':''}${x.rep?' rep':''}" data-id="${esc(x.id)}" data-cat="${esc(x.cat||'')}"><span class="grip" title="Drag to reorder" aria-hidden="true">⠿</span><button class="tck" type="button" aria-label="${dn?'Mark not done':'Mark done'}">${dn?'✓':''}</button><span class="tx" contenteditable="true" spellcheck="false" enterkeyhint="done" role="textbox" aria-label="Edit to-do">${esc(x.text)}</span><span class="meta"><select class="tdc" aria-label="Category">${tdCats.map(c=>`<option value="${esc(c.id)}"${c.id===x.cat?' selected':''}>${esc(c.name)}</option>`).join('')}${tdCats.some(c=>c.id===x.cat)?'':'<option selected value="">Other</option>'}</select><select class="tdr" aria-label="Repeat">${Object.entries(REP).map(([v,n])=>`<option value="${v}"${(x.rep||'')===v?' selected':''}>${v?'↻ ':''}${n}</option>`).join('')}</select></span><button class="tdel" type="button" aria-label="${x.rep?'Delete for this day':'Delete'}">×</button></li>`}
 function renderTodo(){
   if(tdDrag)return;
   const ae=document.activeElement;if(ae&&ae.classList&&ae.classList.contains('tx')&&$('tdl').contains(ae)){tdLater=true;return}
@@ -517,7 +528,7 @@ function renderTodo(){
     (tdF!=='all'?`<button type="button" class="catdel" id="catdel">Delete this category</button>`:'');
   const cur=$('tdcat').value,want=tdF!=='all'?tdF:(cur&&tdCats.some(c=>c.id===cur)?cur:(cfg.tdLast&&tdCats.some(c=>c.id===cfg.tdLast)?cfg.tdLast:(tdCats[0]||{}).id));
   $('tdcat').innerHTML=tdCats.map(c=>`<option value="${esc(c.id)}"${c.id===want?' selected':''}>${esc(c.name)}</option>`).join('');
-  const day=Object.values(todos).filter(x=>x.date===sel),rank=x=>typeof x.o==='number'?x.o:x.c,ord=(a,b)=>(rank(a)-rank(b))||(a.c-b.c);
+  const day=Object.values(todos).filter(x=>onDay(x,sel)),rank=x=>typeof x.o==='number'?x.o:x.c,ord=(a,b)=>(rank(a)-rank(b))||(a.c-b.c);
   let html='';
   if(tdF==='all'){const known=new Set(tdCats.map(c=>c.id));
     const groups=tdCats.map(c=>({name:c.name,l:day.filter(x=>x.cat===c.id)})).concat([{name:'Other',l:day.filter(x=>!known.has(x.cat))}]);
@@ -525,7 +536,7 @@ function renderTodo(){
   else html=day.filter(x=>x.cat===tdF).sort(ord).map(todoRow).join('');
   const shown=tdF==='all'?day:day.filter(x=>x.cat===tdF);
   $('tdl').innerHTML=html||`<li class="tdempty">${tdF==='all'?'No to-dos for this day yet':'Nothing in '+esc(catName(tdF))+' yet'}</li>`;
-  const left=shown.filter(x=>!x.done).length;
+  const left=shown.filter(x=>!isDone(x,sel)).length;
   $('tdSub').textContent=!shown.length?'Things without a set time go here':left?left+' left to do':'All done! You\'re amazing'}
 $('cats').addEventListener('click',e=>{
   if(e.target.closest('#catnew')){$('catf').hidden=false;$('catin').focus();return}
@@ -549,8 +560,16 @@ $('tdl').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.c
 $('tdl').addEventListener('focusout',e=>{if(!e.target.classList.contains('tx'))return;const li=e.target.closest('li[data-id]'),x=li&&todos[li.dataset.id];
   const v=e.target.textContent.replace(/\s+/g,' ').trim().slice(0,100);if(x&&v&&v!==x.text){x.text=v;push(x)}
   setTimeout(()=>{tdLater=false;renderTodo()},0)});
-$('tdl').addEventListener('change',e=>{const s=e.target.closest('.tdc');if(!s)return;const x=todos[s.closest('li').dataset.id];if(!x||!s.value||s.value===x.cat)return;
+$('tdl').addEventListener('change',e=>{const r=e.target.closest('.tdr');if(r){setRepeat(todos[r.closest('li').dataset.id],r.value);return}
+  const s=e.target.closest('.tdc');if(!s)return;const x=todos[s.closest('li').dataset.id];if(!x||!s.value||s.value===x.cat)return;
   x.cat=s.value;delete x.o;push(x);renderTodo()});
+function setRepeat(x,v){if(!x||(x.rep||'')===v)return;
+  if(!x.rep){x.rep=v;x.doneOn=x.done?{[x.date]:1}:{};x.done=false;delete x.until;push(x)}
+  else if(!v){const dn=isDone(x,sel);
+    if(sel===x.date){x.rep='';x.done=dn;delete x.doneOn;delete x.skip;delete x.until;push(x)}
+    else{x.until=dayBefore(sel);push(x);const y={id:uid6('d'),kind:'todo',date:sel,cat:x.cat,text:x.text,done:dn,c:Date.now()};todos[y.id]=y;push(y)}}
+  else{x.rep=v;push(x)}
+  render()}
 // drag the ⠿ grip to reorder by priority (within the same category)
 let tdDrag=null;
 const tdSibs=li=>[...$('tdl').querySelectorAll('li[data-id]')].filter(x=>x.dataset.cat===li.dataset.cat);
@@ -567,8 +586,8 @@ function tdEnd(e){const d=tdDrag;if(!d||e.pointerId!==d.pid)return;tdDrag=null;d
   renderTodo()}
 addEventListener('pointerup',tdEnd);addEventListener('pointercancel',tdEnd);
 $('tdl').addEventListener('click',e=>{const li=e.target.closest('li[data-id]');if(!li)return;const x=todos[li.dataset.id];if(!x)return;
-  if(e.target.closest('.tck')){x.done=!x.done;push(x);renderTodo()}
-  else if(e.target.closest('.tdel')){delete todos[x.id];drop(x.id);renderTodo()}});
+  if(e.target.closest('.tck')){if(x.rep){x.doneOn={...(x.doneOn||{})};if(x.doneOn[sel])delete x.doneOn[sel];else x.doneOn[sel]=1}else x.done=!x.done;push(x);renderTodo()}
+  else if(e.target.closest('.tdel')){if(x.rep){x.skip={...(x.skip||{}),[sel]:1};push(x)}else{delete todos[x.id];drop(x.id)}render()}});
 
 function placeNow(){
   const old=$('nowl');if(old)old.remove();

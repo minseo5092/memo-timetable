@@ -1,6 +1,6 @@
 // Keeps the planner working offline. Only this site's own files are cached;
 // Google sign-in, Calendar and Drive requests always go straight to the network.
-const CACHE = 'letskkikki-v4';
+const CACHE = 'letskkikki-v5';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'char.png',
   'char/morning.png', 'char/work.png', 'char/eat.png', 'char/relax.png', 'char/sleep.png', 'char/done.png', 'char/hello.png',
   'font/ownglyph-pdh.ttf', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];

@@ -73,6 +73,9 @@ input[type=time]{font-size:16px;font-family:system-ui,sans-serif}
 .range{display:flex;gap:8px;align-items:center;font-size:16px;color:var(--pencil);margin-bottom:16px;flex-wrap:wrap}
 .range input{width:auto;min-height:38px;padding:4px 8px}
 .tt{position:relative;padding-left:62px}
+.allday{position:relative;z-index:20;display:flex;flex-direction:column;gap:6px;margin:0 0 16px}.allday:empty{display:none}
+.ad{display:flex;align-items:baseline;gap:8px;background:var(--paper);border:1.5px dashed var(--ink);border-radius:10px;padding:6px 10px;font-size:16px;line-height:1.3}
+.ad .adt{flex:1;overflow-wrap:anywhere}.ad small{color:var(--pencil);font-size:13px;flex:none;max-width:45%;text-align:right}
 .seg{position:relative;display:flex;align-items:center;gap:8px;border-radius:16px;margin-bottom:6px;padding:6px 10px}
 .seg .at{position:absolute;left:-62px;top:-3px;width:54px;text-align:right;font-size:19px;line-height:1;color:var(--ink)}
 .task{background:var(--ink);color:var(--paper)}
@@ -222,6 +225,7 @@ label.vinyl:focus-within{outline:3px solid var(--ink);outline-offset:3px}
     </form>
     <div class="range">Day runs from <input type="time" id="dStart" aria-label="Day start"> to <input type="time" id="dEnd" aria-label="Day end"></div>
     <p class="draghint">Press and hold a plan, then drag up or down to move it. Drag the bar at the bottom to change its length.</p>
+    <div class="allday" id="allday"></div>
     <div class="tt" id="tt"></div>
   </section>
   <div class="notes">
@@ -385,15 +389,24 @@ function activeCals(){const off=cfg.gcOff||[];return(gCals.length?gCals.map(c=>c
 function gcApply(cal,res){
   if(!activeCals().includes(cal))return;
   const p=res.payload||{},m={},byId={};
-  (Array.isArray(p.events)?p.events:[]).forEach(e=>{if(!e||!e.start||!e.start.dateTime||e.status==='cancelled')return;
+  const ad={};
+  (Array.isArray(p.events)?p.events:[]).forEach(e=>{if(!e||!e.start||e.status==='cancelled')return;
+    if(!e.start.dateTime&&e.start.date){const s=parse(e.start.date),z=e.end&&e.end.date?e.end.date:e.start.date;
+      for(let i=0;i<14;i++){const k=key(s);if(i&&k>=z)break;(ad[k]=ad[k]||[]).push({title:String(e.summary||'(No title)').slice(0,120),cal});s.setDate(s.getDate()+1)}return}
+    if(!e.start.dateTime)return;
     const a=new Date(e.start.dateTime),b=new Date((e.end&&e.end.dateTime)||e.start.dateTime),d=key(a),am=a.getHours()*60+a.getMinutes();
     let em=key(b)===d?b.getHours()*60+b.getMinutes():1440;if(em<=am)em=Math.min(1440,am+30);
     const ev={gid:String(e.id),title:String(e.summary||'(No title)').slice(0,120),date:d,time:toT(am),end:em>=1440?'24:00':toT(em),cal};
     (m[d]=m[d]||[]).push(ev);byId[ev.gid]=ev});
-  gByCal[cal]={m,byId,fresh:true,at:Date.now()}}
+  gByCal[cal]={m,byId,ad,fresh:true,at:Date.now()}}
+// all-day Google events (e.g. LMS due dates) sit above the timetable
+let gAll={};
+function renderAllDay(){const l=gcOn?(gAll[sel]||[]):[];
+  $('allday').innerHTML=l.map(e=>{const m=e.title.match(/^(.*?)\s*\[(.+)\]\s*$/),t=m?m[1]:e.title,c=m?m[2].replace(/\s*\(\d{5,}\)\s*$/,''):calName(e.cal);
+    return `<div class="ad"><span aria-hidden="true">📌</span><span class="adt">${esc(t)}</span>${c?`<small>${esc(c)}</small>`:''}</div>`}).join('')}
 function gcMerge(){
-  const act=activeCals(),all={};gEv={};
-  act.forEach(c=>{const g=gByCal[c];if(!g)return;for(const d in g.m)(gEv[d]=gEv[d]||[]).push(...g.m[d]);Object.assign(all,g.byId)});
+  const act=activeCals(),all={};gEv={};gAll={};
+  act.forEach(c=>{const g=gByCal[c];if(!g)return;for(const d in g.m)(gEv[d]=gEv[d]||[]).push(...g.m[d]);for(const d in g.ad||{})(gAll[d]=gAll[d]||[]).push(...g.ad[d]);Object.assign(all,g.byId)});
   // carry changes made in Google back into planner plans
   const r=gcRange(),allFresh=act.every(c=>gByCal[c]&&gByCal[c].fresh),noneOff=!(cfg.gcOff||[]).length,prim=(gCals.find(c=>c.primary)||{}).id;
   for(const t of Object.values(tasks)){if(!t.gid||t.date<r.startTime.slice(0,10)||t.date>=r.endTime.slice(0,10))continue;const e=all[t.gid];
@@ -504,7 +517,7 @@ function render(){
       ${gcOn||s.t.g?'':`<a class="ib" href="${gcal(s.t)}" target="_blank" rel="noopener" aria-label="Add to Google Calendar" title="Add to Google Calendar">G</a>`}
       <button class="ib del" aria-label="Delete">×</button><span class="rsz" title="Drag to change end time"></span></div>`).join('')+(list.length?'':'<p class="empty">Nothing here yet. Add a start time, end time and plan above!</p>');
   if(!['qT','qA','qU'].includes(document.activeElement&&document.activeElement.id)){const s=songs[sel]||{};$('qT').value=s.title||'';$('qA').value=s.artist||'';$('qU').value=s.url||''}
-  renderTodo();songView();placeNow();
+  renderTodo();renderAllDay();songView();placeNow();
 }
 
 // ---- to-do list with categories ----
